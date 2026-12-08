@@ -56,7 +56,12 @@ builds:
       - -mod=vendor
     ldflags:
       - "-s -w"
-      - "-X github.com/scitix/sichek/cmd/command.Version={{ .Tag }}"
+      # Version comes from SICHEK_VERSION when the build sets it explicitly
+      # (--build-arg SICHEK_VERSION=vX.Y.Z). Falling back to {{ .Tag }} keeps
+      # plain local builds working, but .Tag is resolved from git inside the
+      # build context: no tag on HEAD (or a .git that did not make it into the
+      # image) silently yields v0.0.0 — see scripts/assert-version.sh.
+      - '-X github.com/scitix/sichek/cmd/command.Version={{ if index .Env "SICHEK_VERSION" }}{{ index .Env "SICHEK_VERSION" }}{{ else }}{{ .Tag }}{{ end }}'
       - "-X github.com/scitix/sichek/cmd/command.Major={{ .Major }}"
       - "-X github.com/scitix/sichek/cmd/command.Minor={{ .Minor }}"
       - "-X github.com/scitix/sichek/cmd/command.Patch={{ .Patch }}"
