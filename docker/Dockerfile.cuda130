@@ -27,25 +27,28 @@ COPY . .
 
 ARG BUILD_TIME
 ARG INCLUDE_SICL=false
-# Release builds pass these so the version stamp does not depend on whether the git
-# tag is visible inside the build context (see scripts/assert-version.sh).
-ARG SICHEK_VERSION=
-ARG EXPECT_VERSION=
+# One lever for the whole release: --build-arg VERSION=vX.Y.Z. It stamps the
+# binary (`sichek version`), the deb/rpm package version and the artifact file
+# names, so none of them depend on whether the git tag is visible inside the
+# build context (see scripts/assert-version.sh). Empty for dev builds.
+ARG VERSION=
 ARG SICL_PKG_VERSION=v0.2.1
 ARG SICL_PKG_NAME=sicl-nccl2.29.2-1-cuda13.1-ompi4.1.8-ubuntu22.04-20260128.run
 
-RUN if [ -n "$BUILD_TIME" ]; then \
+RUN case "$VERSION" in \
+      v[0-9]*) export SICHEK_VERSION="$VERSION" PACKAGE_VERSION="${VERSION#v}" ;; \
+      *) unset SICHEK_VERSION PACKAGE_VERSION ;; \
+    esac; \
+    if [ -n "$BUILD_TIME" ]; then \
       BUILD_TIME=$BUILD_TIME \
       INCLUDE_SICL=$INCLUDE_SICL \
       SICL_PKG_VERSION=$SICL_PKG_VERSION \
       SICL_PKG_NAME=$SICL_PKG_NAME \
-      SICHEK_VERSION=$SICHEK_VERSION \
       goreleaser release --snapshot --clean ; \
     else \
       INCLUDE_SICL=$INCLUDE_SICL \
       SICL_PKG_VERSION=$SICL_PKG_VERSION \
       SICL_PKG_NAME=$SICL_PKG_NAME \
-      SICHEK_VERSION=$SICHEK_VERSION \
       goreleaser release --snapshot --clean ; \
     fi
 
@@ -54,7 +57,8 @@ RUN if [ -n "$BUILD_TIME" ]; then \
 # v0.8.5 shipped that way — see scripts/assert-version.sh.
 RUN BIN=$(ls -d dist/sichek_linux_*/sichek 2>/dev/null | head -n1); \
     if [ -z "$BIN" ]; then echo "FATAL: no sichek binary under dist/" >&2; exit 1; fi; \
-    bash scripts/assert-version.sh "$BIN" "$EXPECT_VERSION"
+    case "$VERSION" in v[0-9]*) EXPECT="$VERSION" ;; *) EXPECT="" ;; esac; \
+    bash scripts/assert-version.sh "$BIN" "$EXPECT"
 
 FROM nvidia/cuda:${CUDA_VERSION}-base-ubuntu22.04
 

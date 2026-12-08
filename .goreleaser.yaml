@@ -25,8 +25,15 @@ before:
 # Snapshot 模式（CI / push）
 # -----------------------------
 snapshot:
+  # PACKAGE_VERSION (set by release builds, without the leading "v") makes the
+  # package version match the release — `dpkg -l sichek` prints 0.8.5 and the
+  # artifacts are named sichek_0.8.5_linux_amd64.deb instead of a 0.0.0~dev-…
+  # string that has to be renamed by hand before upload.
+  # Without it, snapshot builds keep their dev version.
   version_template: >-
-    {{- if index .Env "BUILD_TIME" -}}
+    {{- if index .Env "PACKAGE_VERSION" -}}
+    {{ index .Env "PACKAGE_VERSION" }}
+    {{- else if index .Env "BUILD_TIME" -}}
     0.0.0~dev-{{ index .Env "BUILD_TIME" }}-{{ .ShortCommit }}
     {{- else -}}
     {{ .Version }}
