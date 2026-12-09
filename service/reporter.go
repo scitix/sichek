@@ -99,6 +99,7 @@ type Reporter struct {
 	snapshotPath string
 	nodeName     string
 	client       *http.Client
+	ready        <-chan struct{}
 
 	// backoff allows tests to inject zero-sleep. Defaults to exponential.
 	backoff func(attempt int) time.Duration
@@ -208,6 +209,13 @@ func (r *Reporter) Run(ctx context.Context) {
 	if !r.cfg.Enable {
 		r.logEntry().Info("reporter disabled; exiting")
 		return
+	}
+	if r.ready != nil {
+		select {
+		case <-r.ready:
+		case <-ctx.Done():
+			return
+		}
 	}
 	r.logEntry().Infof("reporter started; endpoint=%s interval=%v gzip=%v",
 		r.cfg.Endpoint, r.cfg.Interval, r.cfg.Gzip)
