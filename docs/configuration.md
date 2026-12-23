@@ -181,3 +181,19 @@ project-root/
 ```
 
 ---
+
+## 端侧配置小时快照
+
+开启 `snapshot.enable` 后，daemon 首次启动时采集节点端侧配置，此后每小时采集一次。默认文件为 `/var/sichek/data/snapshot.json`，可用 `snapshot.path` 修改。每台节点保留一份最新快照。若已开启 reporter，中心端也按节点覆盖。观察时间请读 `components.endpoint_config.collected_at`（UTC），其他组件写盘或 reporter 重传都不会刷新这个时间。
+
+同一台节点、同一次系统启动内重启 daemon 时会恢复上次样本，满一小时立即刷新。旧格式快照或首次采集完成前可能没有该字段。关停时放弃未完成的采集。
+
+```bash
+jq '.components.endpoint_config | {collected_at, devices: [.rdma_devices[]?.rdma_dev]}' /var/sichek/data/snapshot.json
+```
+
+`rdma_devices[].ports[]` 按实际 RDMA 端口号记录 netdev、MTU、GID 和物理以太网口的 QoS、CC、AR。例如，CX8 的物理平面可以报告 `gid_table.status == "ok"`、`slots == 0`，有地址的 VF 通过自己的 GID 表和 `parent_bdf` 关联到 PF。BF3 单口设备的网口 MTU 与 RDMA active MTU 也分开记录。
+
+`netplan` 记录宿主机 `/etc/netplan/*.yaml` 中 `network.ethernets` 设备的 `ignore_carrier` 生效值。缺少该键时为 `false`，设备按名称排序，设备重复定义时保留最后定义它的文件。采集器把选中的文件放入临时根目录后运行只读的 `netplan get --root-dir` 做整份配置校验，不会运行 `netplan generate` 或 `netplan apply`。`status` 为 `ok` 表示配置被节点上的 netplan 接受，`partial` 表示配置被拒但仍解析到设备，`unavailable` 表示目录、文件或 netplan 命令不可用。
+
+字段组状态 `ok` 表示读取成功，`partial` 表示部分字段可用，`unsupported` 表示设备明确报告不支持，`unavailable` 表示本轮未取得数据。采集结果只写入快照，无需配置 checker 或告警阈值。

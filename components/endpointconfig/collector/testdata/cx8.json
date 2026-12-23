@@ -1,0 +1,202 @@
+{
+  "provenance": "Sanitized offline reconstruction of the design sample. Counts and sampled MTU, QoS, CC, runtime AR, GID ownership and NVLink rate follow the design. Other identities, versions, GIDs, controls, firmware settings and repeated rails, GPUs and port rows are synthetic.",
+  "rails": 8,
+  "physical_ports": [
+    18,
+    36,
+    54,
+    72
+  ],
+  "rdma_ports": 72,
+  "vf_slots": 255,
+  "sample_netdev": "eth_r0_p0",
+  "nvlink_rate": 53.125,
+  "gpu_model": "B300",
+  "net_files": {
+    "mtu": "9050",
+    "dev_port": "0"
+  },
+  "pci_files": {
+    "current_link_speed": "32.0 GT/s PCIe",
+    "max_link_speed": "64.0 GT/s PCIe",
+    "current_link_width": "16",
+    "max_link_width": "16",
+    "numa_node": "0",
+    "vendor": "0x15b3",
+    "device": "0x1023"
+  },
+  "symlinks": {
+    "class/infiniband/@hca@/device": "bus/pci/devices/@main@",
+    "class/net/@netdev@/device": "bus/pci/devices/@bdf@"
+  },
+  "commands": {
+    "host": [
+      {
+        "argv": [
+          "nvidia-smi",
+          "--query-gpu=index,uuid,name,pci.bus_id,driver_version",
+          "--format=csv,noheader,nounits"
+        ],
+        "stdout": "@gpu_list@",
+        "exit": 0
+      },
+      {
+        "argv": [
+          "nvidia-smi",
+          "topo",
+          "-m"
+        ],
+        "stdout": "@topo@",
+        "exit": 0
+      },
+      {
+        "argv": [
+          "nvidia-smi",
+          "nvlink",
+          "-s"
+        ],
+        "stdout": "@nvlinks@",
+        "exit": 0
+      },
+      {
+        "argv": [
+          "systemctl",
+          "show",
+          "nvidia-fabricmanager.service",
+          "--property=LoadState,UnitFileState,ActiveState,SubState"
+        ],
+        "stdout": "LoadState=loaded\nUnitFileState=enabled\nActiveState=active\nSubState=running\n",
+        "exit": 0
+      },
+      {
+        "argv": [
+          "rdma",
+          "link",
+          "show"
+        ],
+        "stdout": "@links@",
+        "exit": 0
+      },
+      {
+        "argv": [
+          "devlink",
+          "-j",
+          "port",
+          "show"
+        ],
+        "stdout": "@devlinks@",
+        "exit": 0
+      },
+      {
+        "argv": [
+          "ofed_info",
+          "-s"
+        ],
+        "stdout": "MLNX_OFED_LINUX-24.10-fixture:",
+        "exit": 0
+      },
+      {
+        "argv": [
+          "dpkg-query",
+          "-W",
+          "-f=${db:Status-Status}\\t${binary:Package}\\t${Version}\\n",
+          "doca-host"
+        ],
+        "stdout": "installed\tdoca-host\t2.9-synthetic\n",
+        "exit": 0
+      }
+    ],
+    "hca": [
+      {
+        "argv": [
+          "ibv_devinfo",
+          "-d",
+          "@hca@"
+        ],
+        "stdout": "@mtus@",
+        "exit": 0
+      }
+    ],
+    "pci": [
+      {
+        "argv": [
+          "lspci",
+          "-Dvv",
+          "-s",
+          "@bdf@"
+        ],
+        "stdout": "@bdf@ Ethernet controller: Synthetic\n  Capabilities: [60] Express (v2) Endpoint\n   DevCtl: RlxdOrd+ ExtTag+\n      MaxPayload 256 bytes, MaxReadReq 4096 bytes\n   ACSCtl: SrcValid- TransBlk- ReqRedir- CmpltRedir- UpstreamFwd- EgressCtrl- DirectTrans-\n",
+        "exit": 0
+      }
+    ],
+    "pf": [
+      {
+        "argv": [
+          "mlxconfig",
+          "-d",
+          "@bdf@",
+          "-e",
+          "q",
+          "ROCE_ADAPTIVE_ROUTING_EN"
+        ],
+        "stdout": "Configurations:       Default     Current     Next Boot\n ROCE_ADAPTIVE_ROUTING_EN False(0) True(1) True(1)",
+        "exit": 0
+      }
+    ],
+    "physical": [
+      {
+        "argv": [
+          "mlnx_qos",
+          "-i",
+          "@netdev@"
+        ],
+        "stdout": "DCBX mode: OS controlled\nPriority trust state: dscp\ndscp2prio mapping:\n    prio:0 dscp:00,01,02,03,04,05,06,07\n    prio:1 dscp:08,09,10,11,12,13,14,15\n    prio:2 dscp:16,17,18,19,20,21,22,23\n    prio:3 dscp:24,25,26,27,28,29,30,31\n    prio:4 dscp:32,33,34,35,36,37,38,39\n    prio:5 dscp:40,41,42,43,44,45,46,47\n    prio:6 dscp:48,49,50,51,52,53,54,55\n    prio:7 dscp:56,57,58,59,60,61,62,63\nPFC configuration:\n  priority 0 1 2 3 4 5 6 7\n  enabled  0 0 0 0 0 1 0 0\n  buffer   0 0 0 0 0 1 0 0\ntc: 0 ratelimit: unlimited, tsa: vendor\n    priority: 0\ntc: 1 ratelimit: unlimited, tsa: vendor\n    priority: 1\ntc: 2 ratelimit: unlimited, tsa: vendor\n    priority: 2\ntc: 3 ratelimit: unlimited, tsa: vendor\n    priority: 3\ntc: 4 ratelimit: unlimited, tsa: vendor\n    priority: 4\ntc: 5 ratelimit: unlimited, tsa: vendor\n    priority: 5\ntc: 6 ratelimit: unlimited, tsa: vendor\n    priority: 6\ntc: 7 ratelimit: unlimited, tsa: vendor\n    priority: 7",
+        "exit": 0
+      },
+      {
+        "argv": [
+          "mlxreg",
+          "-d",
+          "@bdf@",
+          "--get",
+          "--reg_name",
+          "ROCE_ACCL"
+        ],
+        "stdout": "adaptive_routing_forced_en_field_select | 0x1\nadaptive_routing_forced_en | 0x1",
+        "exit": 0
+      },
+      {
+        "argv": [
+          "mlxreg",
+          "-d",
+          "@bdf@",
+          "--get",
+          "--op",
+          "cmd_type=3",
+          "--reg_name",
+          "PPCC",
+          "--indexes",
+          "local_port=1,pnat=0,lp_msb=0,algo_slot=15,algo_param_index=0"
+        ],
+        "stdout": "value | 0x0",
+        "exit": 0
+      },
+      {
+        "argv": [
+          "mlxreg",
+          "-d",
+          "@bdf@",
+          "--get",
+          "--op",
+          "cmd_type=3",
+          "--reg_name",
+          "PPCC",
+          "--indexes",
+          "local_port=1,pnat=0,lp_msb=0,algo_slot=0,algo_param_index=0"
+        ],
+        "stdout": "value | 0x1",
+        "exit": 0
+      }
+    ]
+  }
+}
