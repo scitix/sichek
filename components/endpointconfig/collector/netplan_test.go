@@ -142,3 +142,15 @@ func TestCollectNetplanHandlesCyclicYAMLAlias(t *testing.T) {
 	require.Equal(t, "ok", got.Status)
 	require.Equal(t, "eth0", got.Devices[0].Device)
 }
+
+func TestCollectNetplanTreatsDanglingSymlinkAsRejected(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "10.yaml"), []byte("network: {ethernets: {eth0: {}}}"), 0600))
+	require.NoError(t, os.Symlink("missing.yaml", filepath.Join(dir, "20.yaml")))
+	src := sources{netplanDir: dir, netplanRoot: t.TempDir(), runOutput: func(context.Context, string, ...string) ([]byte, []byte, error) {
+		return nil, nil, nil
+	}}
+	got, _ := collectNetplan(context.Background(), src)
+	require.Equal(t, "partial", got.Status)
+	require.Equal(t, "eth0", got.Devices[0].Device)
+}

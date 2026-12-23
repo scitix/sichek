@@ -119,11 +119,12 @@ func (c *netplanCollector) readEntry(entry os.DirEntry) {
 	file := netplanFile{name: name}
 	if err != nil {
 		c.rejected = true
-		c.unavailable = true
 		c.addIssue(path, err.Error())
 		if link, linkErr := os.Readlink(path); linkErr == nil {
 			file.link = link
 			c.files = append(c.files, file)
+		} else {
+			c.unavailable = true
 		}
 		return
 	}
