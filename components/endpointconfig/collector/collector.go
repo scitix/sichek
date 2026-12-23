@@ -40,6 +40,7 @@ type Info struct {
 	GPUs          []GPU         `json:"gpus"`
 	Topology      Topology      `json:"topology"`
 	FabricManager FabricManager `json:"fabric_manager"`
+	Netplan       Netplan       `json:"netplan"`
 	ReadErrors    []ReadError   `json:"-"`
 }
 
@@ -78,6 +79,8 @@ func (c *Collector) Collect(parent context.Context) (*Info, error) {
 	info.RDMADevices, issues = readRDMA(ctx, c.src)
 	info.ReadErrors = append(info.ReadErrors, issues...)
 	info.Software, issues = readSoftware(ctx, c.src)
+	info.ReadErrors = append(info.ReadErrors, issues...)
+	info.Netplan, issues = collectNetplan(ctx, c.src)
 	info.ReadErrors = append(info.ReadErrors, issues...)
 	for _, g := range info.GPUs {
 		if g.DriverVersion != "" {

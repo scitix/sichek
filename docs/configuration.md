@@ -194,4 +194,6 @@ jq '.components.endpoint_config | {collected_at, devices: [.rdma_devices[]?.rdma
 
 `rdma_devices[].ports[]` 按实际 RDMA 端口号记录 netdev、MTU、GID 和物理以太网口的 QoS、CC、AR。例如，CX8 的物理平面可以报告 `gid_table.status == "ok"`、`slots == 0`，有地址的 VF 通过自己的 GID 表和 `parent_bdf` 关联到 PF。BF3 单口设备的网口 MTU 与 RDMA active MTU 也分开记录。
 
+`netplan` 记录宿主机 `/etc/netplan/*.yaml` 中 `network.ethernets` 设备的 `ignore_carrier` 生效值。缺少该键时为 `false`，设备按名称排序，设备重复定义时保留最后定义它的文件。采集器把选中的文件放入临时根目录后运行只读的 `netplan get --root-dir` 做整份配置校验，不会运行 `netplan generate` 或 `netplan apply`。`status` 为 `ok` 表示配置被节点上的 netplan 接受，`partial` 表示配置被拒但仍解析到设备，`unavailable` 表示目录、文件或 netplan 命令不可用。
+
 字段组状态 `ok` 表示读取成功，`partial` 表示部分字段可用，`unsupported` 表示设备明确报告不支持，`unavailable` 表示本轮未取得数据。采集结果只写入快照，无需配置 checker 或告警阈值。

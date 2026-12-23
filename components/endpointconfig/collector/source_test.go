@@ -51,6 +51,29 @@ func TestEndpointInfoJSONOmitsReadErrors(t *testing.T) {
 	require.Contains(t, raw, `"status":"partial"`)
 }
 
+func TestNetplanJSONShape(t *testing.T) {
+	info := Info{Netplan: Netplan{
+		ReadState: ReadState{Status: "ok", Reason: "internal"}, Source: "/etc/netplan",
+		Devices: []NetplanDevice{{File: "roce.yaml", Device: "eth0", IgnoreCarrier: true}},
+	}}
+	raw, err := info.JSON()
+	require.NoError(t, err)
+	var value map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(raw), &value))
+	var netplan map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(value["netplan"], &netplan))
+	require.ElementsMatch(t, []string{"status", "source", "devices"}, mapKeys(netplan))
+	require.NotContains(t, netplan, "reason")
+}
+
+func mapKeys(values map[string]json.RawMessage) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	return keys
+}
+
 func TestEndpointCommandDeadline(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "query")
@@ -99,4 +122,18 @@ func TestEndpointCommandRejectsTruncatedOutput(t *testing.T) {
 	out, err := runCommand(context.Background(), "head", "-c", "2097153", "/dev/zero")
 	require.ErrorContains(t, err, "exceeds")
 	require.Empty(t, out)
+}
+
+func TestNetplanGetDiagnostics(t *testing.T) {
+	for _, tc := range []struct {
+		name, stdout, stderr string
+		rejected             bool
+	}{
+		{"warning", "Command failed: value in accepted config", "WARNING: fixture warning", false},
+		{"zero exit rejection", "accepted output", "Command failed: invalid network", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Equal(t, tc.rejected, netplanRejected([]byte(tc.stdout), []byte(tc.stderr), nil))
+		})
+	}
 }

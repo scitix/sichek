@@ -81,6 +81,16 @@ func TestEndpointRestore(t *testing.T) {
 		require.Nil(t, info)
 		require.True(t, stale)
 	})
+	t.Run("invalid netplan status", func(t *testing.T) {
+		invalid := endpointSample(now, "fixture")
+		invalid.Netplan.Status = "unknown"
+		raw, err := json.Marshal(map[string]any{"node": "node", "components": map[string]any{"endpoint_config": invalid}})
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(path, raw, 0600))
+		info, stale := restoreEndpoint(path, "node", "boot", now)
+		require.Nil(t, info)
+		require.True(t, stale)
+	})
 }
 
 func TestEndpointShutdown(t *testing.T) {

@@ -63,11 +63,11 @@ func restoreEndpoint(path, node, boot string, now time.Time) (*endpoint.Info, bo
 		return nil, true
 	}
 	// Arrays are mandatory in this version, including on a node with zero devices.
-	if v.RDMADevices == nil || v.PCIeLinks == nil || v.GPUs == nil {
+	if v.RDMADevices == nil || v.PCIeLinks == nil || v.GPUs == nil || v.Netplan.Devices == nil {
 		return nil, true
 	}
 	for _, status := range []string{v.Topology.Status, v.FabricManager.Status,
-		v.Software.OFED.Status, v.Software.DOCAHost.Status, v.Software.Modules.Status} {
+		v.Software.OFED.Status, v.Software.DOCAHost.Status, v.Software.Modules.Status, v.Netplan.Status} {
 		switch status {
 		case "ok", "partial", "unsupported", "unavailable":
 		default:

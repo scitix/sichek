@@ -29,10 +29,14 @@ import (
 )
 
 type commandFunc func(context.Context, string, ...string) ([]byte, error)
+type commandOutputFunc func(context.Context, string, ...string) ([]byte, []byte, error)
 
 type sources struct {
 	sysRoot, procRoot string
+	netplanDir        string
+	netplanRoot       string
 	run               commandFunc
+	runOutput         commandOutputFunc
 }
 
 func hostSources() sources {
@@ -48,7 +52,7 @@ func hostSources() sources {
 			}
 		}
 	}
-	return sources{sysRoot: "/sys", procRoot: "/proc", run: run}
+	return sources{sysRoot: "/sys", procRoot: "/proc", netplanDir: "/etc/netplan", run: run, runOutput: runCommandOutput}
 }
 
 func boundedReason(s string) string {
@@ -66,23 +70,43 @@ func boundedReason(s string) string {
 // Reject truncated output rather than decoding it as a complete observation.
 type commandOutput struct {
 	buf       bytes.Buffer
+	total     *int
 	truncated bool
 }
 
 func (out *commandOutput) Write(p []byte) (int, error) {
 	const limit = 2 << 20
 	n := len(p)
-	if n > limit-out.buf.Len() {
-		p = p[:limit-out.buf.Len()]
+	used := out.buf.Len()
+	if out.total != nil {
+		used = *out.total
+	}
+	if n > limit-used {
+		p = p[:max(0, limit-used)]
 		out.truncated = true
 	}
 	_, err := out.buf.Write(p)
+	if out.total != nil {
+		*out.total += len(p)
+	}
 	return n, err
 }
 
 func runCommand(parent context.Context, name string, args ...string) ([]byte, error) {
+	stdout, stderr, err := runCommandOutput(parent, name, args...)
+	combined := append(stdout, stderr...)
+	if err != nil {
+		detail := boundedReason(string(combined))
+		if detail != "" {
+			return combined, fmt.Errorf("%s: %w: %s", name, err, detail)
+		}
+	}
+	return combined, err
+}
+
+func runCommandOutput(parent context.Context, name string, args ...string) ([]byte, []byte, error) {
 	if err := parent.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 	defer cancel()
@@ -97,8 +121,10 @@ func runCommand(parent context.Context, name string, args ...string) ([]byte, er
 		return err
 	}
 	cmd.WaitDelay = time.Second
-	var out commandOutput
-	cmd.Stdout, cmd.Stderr = &out, &out
+	var total int
+	var stdout, stderr commandOutput
+	stdout.total, stderr.total = &total, &total
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()
 	if errors.Is(err, exec.ErrWaitDelay) {
 		// The query exited but a descendant is still holding the output pipe.
@@ -106,16 +132,10 @@ func runCommand(parent context.Context, name string, args ...string) ([]byte, er
 		_ = cmd.Cancel()
 	}
 	if ctx.Err() != nil {
-		return nil, ctx.Err()
+		return nil, nil, ctx.Err()
 	}
-	if out.truncated {
-		return nil, fmt.Errorf("%s output exceeds 2 MiB", name)
+	if stdout.truncated || stderr.truncated {
+		return nil, nil, fmt.Errorf("%s output exceeds 2 MiB", name)
 	}
-	if err != nil {
-		detail := boundedReason(out.buf.String())
-		if detail != "" {
-			return out.buf.Bytes(), fmt.Errorf("%s: %w: %s", name, err, detail)
-		}
-	}
-	return out.buf.Bytes(), err
+	return stdout.buf.Bytes(), stderr.buf.Bytes(), err
 }

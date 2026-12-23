@@ -57,14 +57,15 @@ type replaySpec struct {
 // Each expected command is matched by individual argv and must execute exactly
 // once. The fake has no host fallback, even for an unrecognized executable.
 type replayNode struct {
-	sys, proc string
-	spec      replaySpec
-	expected  map[string]replayCommand
-	calls     map[string]int
-	mu        sync.Mutex
-	links     []string
-	devlinks  map[string]map[string]any
-	hcas      []string
+	sys, proc            string
+	netplan, netplanRoot string
+	spec                 replaySpec
+	expected             map[string]replayCommand
+	calls                map[string]int
+	mu                   sync.Mutex
+	links                []string
+	devlinks             map[string]map[string]any
+	hcas                 []string
 }
 
 func (r *replayNode) commands(group string, vars ...string) {
@@ -228,7 +229,7 @@ func (r *replayNode) rail(t *testing.T, rail int) {
 
 func newReplayNode(t *testing.T, model string) *replayNode {
 	t.Helper()
-	r := &replayNode{sys: t.TempDir(), proc: t.TempDir(), expected: map[string]replayCommand{}, calls: map[string]int{}, devlinks: map[string]map[string]any{}}
+	r := &replayNode{sys: t.TempDir(), proc: t.TempDir(), netplan: t.TempDir(), netplanRoot: t.TempDir(), expected: map[string]replayCommand{}, calls: map[string]int{}, devlinks: map[string]map[string]any{}}
 	data, err := os.ReadFile(filepath.Join("testdata", model+".json"))
 	require.NoError(t, err)
 	require.NoError(t, json.Unmarshal(data, &r.spec))
@@ -275,12 +276,22 @@ func newReplayNode(t *testing.T, model string) *replayNode {
 	devlinks, err := json.Marshal(map[string]any{"port": r.devlinks})
 	require.NoError(t, err)
 	r.commands("host", "@gpu_list@", inventory.String(), "@nvlinks@", nvlinks.String(), "@topo@", topo.String(), "@links@", strings.Join(r.links, "\n"), "@devlinks@", string(devlinks))
+	netplanFile := "network:\n  version: 2\n  ethernets:\n    " + r.spec.SampleNetdev + ": {}\n"
+	require.NoError(t, os.WriteFile(filepath.Join(r.netplan, "01-replay.yaml"), []byte(netplanFile), 0600))
+	argv := []string{"netplan", "get", "--root-dir", r.netplanRoot}
+	r.expected[strings.Join(argv, "\x00")] = replayCommand{}
 	return r
 }
 
 func (r *replayNode) collect(t *testing.T) *Info {
 	t.Helper()
-	c := Collector{src: sources{sysRoot: r.sys, procRoot: r.proc, run: r.run}, budget: time.Minute}
+	c := Collector{src: sources{
+		sysRoot: r.sys, procRoot: r.proc, netplanDir: r.netplan, netplanRoot: r.netplanRoot, run: r.run,
+		runOutput: func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+			stdout, err := r.run(ctx, name, args...)
+			return stdout, nil, err
+		},
+	}, budget: time.Minute}
 	start := time.Now()
 	info, err := c.Collect(context.Background())
 	elapsed := time.Since(start)
@@ -301,6 +312,9 @@ func (r *replayNode) collect(t *testing.T) *Info {
 	require.Equal(t, "ok", info.Software.DOCAHost.Status)
 	require.Equal(t, "ok", info.Topology.Status)
 	require.Equal(t, "ok", info.FabricManager.Status)
+	require.Equal(t, "ok", info.Netplan.Status)
+	require.Len(t, info.Netplan.Devices, 1)
+	require.False(t, info.Netplan.Devices[0].IgnoreCarrier)
 	require.Greater(t, len(info.PCIeLinks), 8)
 	require.Len(t, info.GPUs, 8)
 	require.Len(t, info.GPUs[0].NVLink.Links, 18)

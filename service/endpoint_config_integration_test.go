@@ -38,6 +38,7 @@ func endpointSample(stamp time.Time, device string) *ec.Info {
 		CollectedAt: stamp.UTC(), BootID: ec.BootID(), GPUs: []ec.GPU{}, PCIeLinks: []ec.PCIeLink{},
 		RDMADevices: []ec.RDMADevice{{RDMADev: device, ReadState: ok}},
 		Topology:    ec.Topology{ReadState: ok}, FabricManager: ec.FabricManager{ReadState: ec.ReadState{Status: "unsupported"}},
+		Netplan: ec.Netplan{ReadState: ok, Source: "/etc/netplan", Devices: []ec.NetplanDevice{}},
 		Software: ec.Software{OFED: ec.ReleaseString{ReadState: ec.ReadState{Status: "unavailable"}},
 			DOCAHost: ec.HostPackage{ReadState: ok}, Modules: ec.ModuleList{ReadState: ec.ReadState{Status: "partial"}}},
 	}
