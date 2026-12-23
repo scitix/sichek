@@ -66,8 +66,7 @@ type netplanCollector struct {
 
 func netplanRejected(stdout, stderr []byte, err error) bool {
 	if err != nil {
-		var execErr *exec.ExitError
-		return errors.As(err, &execErr)
+		return true
 	}
 	return strings.Contains(string(stderr), "Command failed:")
 }
