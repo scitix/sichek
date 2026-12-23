@@ -23,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -41,6 +42,7 @@ type sources struct {
 
 func hostSources() sources {
 	run := runCommand
+	runOutput := runCommandOutput
 	// In the container deployment PID 1 is the host init. The daemon is also
 	// distributed as a host process, where no namespace transition is needed.
 	if os.Getenv("KUBERNETES_SERVICE_HOST") != "" {
@@ -50,9 +52,12 @@ func hostSources() sources {
 			run = func(ctx context.Context, name string, args ...string) ([]byte, error) {
 				return runCommand(ctx, "nsenter", append([]string{"--mount=/proc/1/ns/mnt", "--", name}, args...)...)
 			}
+			runOutput = func(ctx context.Context, name string, args ...string) ([]byte, []byte, error) {
+				return runCommandOutput(ctx, "nsenter", append([]string{"--mount=/proc/1/ns/mnt", "--", name}, args...)...)
+			}
 		}
 	}
-	return sources{sysRoot: "/sys", procRoot: "/proc", netplanDir: "/etc/netplan", run: run, runOutput: runCommandOutput}
+	return sources{sysRoot: "/sys", procRoot: "/proc", netplanDir: "/etc/netplan", run: run, runOutput: runOutput}
 }
 
 func boundedReason(s string) string {
@@ -70,8 +75,13 @@ func boundedReason(s string) string {
 // Reject truncated output rather than decoding it as a complete observation.
 type commandOutput struct {
 	buf       bytes.Buffer
-	total     *int
+	total     *outputLimit
 	truncated bool
+}
+
+type outputLimit struct {
+	mu   sync.Mutex
+	used int
 }
 
 func (out *commandOutput) Write(p []byte) (int, error) {
@@ -79,16 +89,24 @@ func (out *commandOutput) Write(p []byte) (int, error) {
 	n := len(p)
 	used := out.buf.Len()
 	if out.total != nil {
-		used = *out.total
+		out.total.mu.Lock()
+		used = out.total.used
+		allowed := limit - used
+		if allowed < 0 {
+			allowed = 0
+		}
+		if n > allowed {
+			p = p[:allowed]
+			out.truncated = true
+		}
+		out.total.used += len(p)
+		out.total.mu.Unlock()
 	}
-	if n > limit-used {
+	if out.total == nil && n > limit-used {
 		p = p[:max(0, limit-used)]
 		out.truncated = true
 	}
 	_, err := out.buf.Write(p)
-	if out.total != nil {
-		*out.total += len(p)
-	}
 	return n, err
 }
 
@@ -121,7 +139,7 @@ func runCommandOutput(parent context.Context, name string, args ...string) ([]by
 		return err
 	}
 	cmd.WaitDelay = time.Second
-	var total int
+	var total outputLimit
 	var stdout, stderr commandOutput
 	stdout.total, stderr.total = &total, &total
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

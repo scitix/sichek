@@ -49,20 +49,19 @@ type NetplanDevice struct {
 
 type netplanFile struct {
 	name string
-	path string
 	raw  []byte
 	mode os.FileMode
 	link string
 }
 
 type netplanCollector struct {
-	ctx       context.Context
-	src       sources
-	issues    []ReadError
-	devices   map[string]NetplanDevice
-	files     []netplanFile
-	rejected  bool
-	parseSeen map[string]bool
+	ctx         context.Context
+	src         sources
+	issues      []ReadError
+	devices     map[string]NetplanDevice
+	files       []netplanFile
+	rejected    bool
+	unavailable bool
 }
 
 func netplanRejected(stdout, stderr []byte, err error) bool {
@@ -78,7 +77,7 @@ func collectNetplan(ctx context.Context, src sources) (Netplan, []ReadError) {
 	if src.netplanDir == "" {
 		return result, nil
 	}
-	c := &netplanCollector{ctx: ctx, src: src, devices: map[string]NetplanDevice{}, parseSeen: map[string]bool{}}
+	c := &netplanCollector{ctx: ctx, src: src, devices: map[string]NetplanDevice{}}
 	entries, err := os.ReadDir(src.netplanDir)
 	if err != nil {
 		c.addIssue(src.netplanDir, err.Error())
@@ -94,14 +93,19 @@ func collectNetplan(ctx context.Context, src sources) (Netplan, []ReadError) {
 	}
 	result.Devices = c.sortedDevices()
 	if err := c.validate(); err != nil {
+		c.unavailable = true
 		c.addIssue(src.netplanDir, err.Error())
 		result.ReadState = ReadState{Status: "unavailable"}
 		return result, c.issues
 	}
-	if c.rejected {
-		result.ReadState = ReadState{Status: "partial"}
-	} else if len(c.issues) != 0 {
-		result.ReadState = ReadState{Status: "partial"}
+	if c.unavailable {
+		result.ReadState = ReadState{Status: "unavailable"}
+	} else if c.rejected || len(c.issues) != 0 {
+		status := "unavailable"
+		if len(c.devices) != 0 {
+			status = "partial"
+		}
+		result.ReadState = ReadState{Status: status}
 	} else {
 		result.ReadState = ReadState{Status: "ok"}
 	}
@@ -112,9 +116,10 @@ func (c *netplanCollector) readEntry(entry os.DirEntry) {
 	name := entry.Name()
 	path := filepath.Join(c.src.netplanDir, name)
 	info, err := os.Stat(path)
-	file := netplanFile{name: name, path: path}
+	file := netplanFile{name: name}
 	if err != nil {
 		c.rejected = true
+		c.unavailable = true
 		c.addIssue(path, err.Error())
 		if link, linkErr := os.Readlink(path); linkErr == nil {
 			file.link = link
@@ -137,6 +142,7 @@ func (c *netplanCollector) readEntry(entry os.DirEntry) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		c.rejected = true
+		c.unavailable = true
 		c.addIssue(path, err.Error())
 		return
 	}
@@ -167,32 +173,48 @@ func (c *netplanCollector) parseFile(name string, raw []byte) {
 		c.addIssue(name, "top-level YAML value is not a mapping")
 		return
 	}
+	var networks []*yaml.Node
 	for i := 0; i+1 < len(root.Content); i += 2 {
 		key, value := root.Content[i], root.Content[i+1]
 		if key.Value != "network" {
 			continue
 		}
-		c.parseNetwork(name, resolveYAML(value))
-	}
-}
-
-func (c *netplanCollector) parseNetwork(name string, network *yaml.Node) {
-	if network.Kind != yaml.MappingNode {
-		c.rejected = true
-		c.addIssue(name, "network is not a mapping")
-		return
-	}
-	for i := 0; i+1 < len(network.Content); i += 2 {
-		if network.Content[i].Value != "ethernets" {
-			continue
-		}
-		ethernets := resolveYAML(network.Content[i+1])
-		if ethernets.Kind != yaml.MappingNode {
+		network := resolveYAML(value)
+		if network.Kind != yaml.MappingNode {
 			c.rejected = true
-			c.addIssue(name, "ethernets is not a mapping")
+			c.addIssue(name, "network is not a mapping")
 			continue
 		}
-		c.parseEthernets(name, ethernets)
+		networks = append(networks, network)
+	}
+	allowedEthernets := map[*yaml.Node]bool{}
+	for _, network := range networks {
+		for i := 0; i+1 < len(network.Content); i += 2 {
+			if network.Content[i].Value != "ethernets" {
+				continue
+			}
+			value := network.Content[i+1]
+			if value.Kind != yaml.AliasNode {
+				resolved := resolveYAML(value)
+				if resolved.Kind == yaml.MappingNode {
+					allowedEthernets[resolved] = true
+				}
+			}
+		}
+	}
+	for _, network := range networks {
+		for i := 0; i+1 < len(network.Content); i += 2 {
+			if network.Content[i].Value != "ethernets" {
+				continue
+			}
+			resolved := resolveYAML(network.Content[i+1])
+			if allowedEthernets[resolved] {
+				c.parseEthernets(name, resolved)
+				continue
+			}
+			c.rejected = true
+			c.addIssue(name, "ethernets alias does not target a network ethernets value")
+		}
 	}
 }
 
@@ -244,16 +266,29 @@ func parseNetplanBool(node *yaml.Node) (bool, bool) {
 }
 
 func resolveYAML(node *yaml.Node) *yaml.Node {
-	for n := 0; node != nil && node.Kind == yaml.AliasNode && node.Alias != nil && n < 64; n++ {
+	seen := map[*yaml.Node]bool{}
+	for node != nil && node.Kind == yaml.AliasNode && node.Alias != nil {
+		if seen[node] {
+			return node
+		}
+		seen[node] = true
 		node = node.Alias
 	}
 	return node
 }
 
 func hasMergeKey(node *yaml.Node) bool {
+	return hasMergeKeySeen(node, map[*yaml.Node]bool{})
+}
+
+func hasMergeKeySeen(node *yaml.Node, seen map[*yaml.Node]bool) bool {
 	if node == nil {
 		return false
 	}
+	if seen[node] {
+		return false
+	}
+	seen[node] = true
 	if node.Kind == yaml.MappingNode {
 		for i := 0; i < len(node.Content); i += 2 {
 			if node.Content[i].Value == "<<" {
@@ -262,12 +297,12 @@ func hasMergeKey(node *yaml.Node) bool {
 		}
 	}
 	for _, child := range node.Content {
-		if hasMergeKey(child) {
+		if hasMergeKeySeen(child, seen) {
 			return true
 		}
 	}
 	if node.Alias != nil {
-		return hasMergeKey(node.Alias)
+		return hasMergeKeySeen(node.Alias, seen)
 	}
 	return false
 }
@@ -343,12 +378,14 @@ func (c *netplanCollector) validate() error {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
 			c.rejected = true
+			c.addIssue(netplanSource, "netplan get rejected configuration: "+boundedReason(string(stderr)))
 			return nil
 		}
 		return err
 	}
 	if netplanRejected(stdout, stderr, nil) {
 		c.rejected = true
+		c.addIssue(netplanSource, "netplan get rejected configuration: "+boundedReason(string(stderr)))
 	}
 	return nil
 }

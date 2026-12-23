@@ -77,6 +77,16 @@ func TestCollectNetplanAliasesAndMergeKey(t *testing.T) {
 	require.NotEmpty(t, issues)
 }
 
+func TestCollectNetplanRejectsAliasOutsideNetworkEthernets(t *testing.T) {
+	src := netplanFixtureSource(t, map[string]string{"01-alias.yaml": "shared: &shared\n  eth0: {}\nnetwork:\n  bonds: *shared\n  ethernets: *shared\n"}, func(context.Context, string, ...string) ([]byte, []byte, error) {
+		return nil, nil, nil
+	})
+	got, issues := collectNetplan(context.Background(), src)
+	require.Equal(t, "unavailable", got.Status)
+	require.Empty(t, got.Devices)
+	require.NotEmpty(t, issues)
+}
+
 func TestCollectNetplanRejectsInvalidValuesAndCapsIssues(t *testing.T) {
 	var body strings.Builder
 	body.WriteString("network:\n  ethernets:\n")
@@ -106,11 +116,29 @@ func TestCollectNetplanCommandStatuses(t *testing.T) {
 		{"command unavailable", "", errors.New("netplan missing"), "unavailable"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			src := netplanFixtureSource(t, map[string]string{"01.yaml": "network: {version: 2}"}, func(context.Context, string, ...string) ([]byte, []byte, error) {
+			src := netplanFixtureSource(t, map[string]string{"01.yaml": "network: {version: 2, ethernets: {eth0: {}}}"}, func(context.Context, string, ...string) ([]byte, []byte, error) {
 				return nil, []byte(tc.stderr), tc.err
 			})
 			got, _ := collectNetplan(context.Background(), src)
 			require.Equal(t, tc.status, got.Status)
 		})
 	}
+}
+
+func TestCollectNetplanRejectsWithoutDevicesAsUnavailable(t *testing.T) {
+	src := netplanFixtureSource(t, map[string]string{"01.yaml": "network: {zzz: true}"}, func(context.Context, string, ...string) ([]byte, []byte, error) {
+		return nil, []byte("Command failed: unknown key 'zzz'"), nil
+	})
+	got, _ := collectNetplan(context.Background(), src)
+	require.Equal(t, "unavailable", got.Status)
+	require.Empty(t, got.Devices)
+}
+
+func TestCollectNetplanHandlesCyclicYAMLAlias(t *testing.T) {
+	src := netplanFixtureSource(t, map[string]string{"01.yaml": "a: &a {b: *a}\nnetwork: {ethernets: {eth0: {}}}\n"}, func(context.Context, string, ...string) ([]byte, []byte, error) {
+		return nil, nil, nil
+	})
+	got, _ := collectNetplan(context.Background(), src)
+	require.Equal(t, "ok", got.Status)
+	require.Equal(t, "eth0", got.Devices[0].Device)
 }
