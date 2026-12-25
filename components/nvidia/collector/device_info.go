@@ -18,6 +18,7 @@ package collector
 import (
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 
@@ -28,22 +29,26 @@ import (
 )
 
 type DeviceInfo struct {
-	Name          string          `json:"name" yaml:"name"`
-	Index         int             `json:"Index" yaml:"Index"`
-	UUID          string          `json:"uuid" yaml:"uuid"`
-	Serial        string          `json:"serial" yaml:"serial"`
-	VBIOSVersion  string          `json:"vbios_version" yaml:"vbios_version"`
-	PCIeInfo      PCIeInfo        `json:"pcie_info" yaml:"pcie_info"`
-	States        StatesInfo      `json:"states_info" yaml:"states_info"`
-	Clock         ClockInfo       `json:"clock_info" yaml:"clock_info"`
-	ClockEvents   ClockEvents     `json:"clock_events" yaml:"clock_events"`
-	Power         PowerInfo       `json:"power_info" yaml:"power_info"`
-	Temperature   TemperatureInfo `json:"temperature_info" yaml:"temperature_info"`
-	Utilization   UtilizationInfo `json:"utilization_info" yaml:"utilization_info"`
-	MemoryUsage   MemoryUsageInfo `json:"memory_usage_info" yaml:"memory_usage_info"`
-	NVLinkStates  NVLinkStates    `json:"nvlink_state" yaml:"nvlink_state"`
-	MemoryErrors  MemoryErrors    `json:"ecc_event" yaml:"ecc_event"`
-	NProcess      int             `json:"nprocess" yaml:"nprocess"`
+	// Used only during optional local observation, never serialized in snapshots.
+	ComputeProcesses []nvml.ProcessInfo `json:"-" yaml:"-"`
+	ProcessListValid bool               `json:"-" yaml:"-"`
+
+	Name         string          `json:"name" yaml:"name"`
+	Index        int             `json:"Index" yaml:"Index"`
+	UUID         string          `json:"uuid" yaml:"uuid"`
+	Serial       string          `json:"serial" yaml:"serial"`
+	VBIOSVersion string          `json:"vbios_version" yaml:"vbios_version"`
+	PCIeInfo     PCIeInfo        `json:"pcie_info" yaml:"pcie_info"`
+	States       StatesInfo      `json:"states_info" yaml:"states_info"`
+	Clock        ClockInfo       `json:"clock_info" yaml:"clock_info"`
+	ClockEvents  ClockEvents     `json:"clock_events" yaml:"clock_events"`
+	Power        PowerInfo       `json:"power_info" yaml:"power_info"`
+	Temperature  TemperatureInfo `json:"temperature_info" yaml:"temperature_info"`
+	Utilization  UtilizationInfo `json:"utilization_info" yaml:"utilization_info"`
+	MemoryUsage  MemoryUsageInfo `json:"memory_usage_info" yaml:"memory_usage_info"`
+	NVLinkStates NVLinkStates    `json:"nvlink_state" yaml:"nvlink_state"`
+	MemoryErrors MemoryErrors    `json:"ecc_event" yaml:"ecc_event"`
+	NProcess     int             `json:"nprocess" yaml:"nprocess"`
 	// RecoveryAction is the driver-reported "GPU Recovery Action" (e.g. None/Reset/
 	// Reboot/Drain and Reset). Empty when the running driver predates the field.
 	RecoveryAction string   `json:"recovery_action,omitempty" yaml:"recovery_action,omitempty"`
@@ -183,6 +188,11 @@ func (deviceInfo *DeviceInfo) Get(device nvml.Device, index int, driverVersion s
 
 	// Get the number of processes using the GPU
 	processInfo, err := device.GetComputeRunningProcesses()
+	deviceInfo.ComputeProcesses, deviceInfo.ProcessListValid = nil, false
+	if os.Getenv("SICHEK_RUNTIME_EVIDENCE") == "1" && errors.Is(err, nvml.SUCCESS) {
+		deviceInfo.ProcessListValid = true
+		deviceInfo.ComputeProcesses = processInfo
+	}
 	if !errors.Is(err, nvml.SUCCESS) {
 		deviceInfo.PartialErrors = append(deviceInfo.PartialErrors, fmt.Sprintf("failed to get processes: %v", nvml.ErrorString(err)))
 		deviceInfo.NProcess = 0

@@ -17,6 +17,7 @@ const (
 )
 
 type NvidiaMetrics struct {
+	runtime                   *runtimeMetrics
 	NvidiaDevCntGauge         *common.GaugeVecMetricExporter
 	NvidiaSoftwareInfoGauge   *common.GaugeVecMetricExporter
 	NvidiaCudaVerionGauge     *common.GaugeVecMetricExporter
@@ -38,6 +39,7 @@ func NewNvidiaMetrics() *NvidiaMetrics {
 	NvidiaIBGDAStatusGauge := common.NewGaugeVecMetricExporter(MetricPrefix, []string{"status"})
 	NvidiaP2PStatusGauge := common.NewGaugeVecMetricExporter(MetricPrefix, []string{"status"})
 	return &NvidiaMetrics{
+		runtime:                   newRuntimeMetrics(),
 		NvidiaDevCntGauge:         NvidiaDevCntGauge,
 		NvidiaSoftwareInfoGauge:   NvidiaSoftwareInfoGauge,
 		NvidiaDevUUIDGauge:        NvidiaDevUUIDGauge,
@@ -50,6 +52,7 @@ func NewNvidiaMetrics() *NvidiaMetrics {
 }
 
 func (m *NvidiaMetrics) ExportMetrics(metrics *collector.NvidiaInfo) {
+	m.runtime.publish(metrics, "/proc")
 	// DeviceCount
 	m.NvidiaDevCntGauge.SetMetric("device_count", nil, float64(metrics.DeviceCount))
 	// SoftwareInfo

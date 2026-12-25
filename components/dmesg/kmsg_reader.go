@@ -47,11 +47,13 @@ func NewKmsgReader(r io.Reader, skipPercent int64) (*KmsgReader, error) {
 }
 
 func (r *KmsgReader) Start(onLine func(string)) {
+	var recorder *runtimeRecorder
 	if r.skipPercent == 100 {
 		if seeker, ok := r.file.(io.Seeker); ok {
 			if _, err := seeker.Seek(0, io.SeekEnd); err != nil {
 				logrus.WithError(err).Error("seek /dev/kmsg to tail failed")
 			} else {
+				recorder = newRuntimeRecorder()
 				logrus.Info("kmsg reader starts from tail (skipPercent=100)")
 			}
 		} else {
@@ -72,6 +74,10 @@ func (r *KmsgReader) Start(onLine func(string)) {
 	monoNow := time.Duration(ts.Sec)*time.Second + time.Duration(ts.Nsec)
 
 	go func() {
+		if recorder != nil {
+			recorder.reader.SetMetric("kernel_reader_active", nil, 1)
+			defer recorder.reader.SetMetric("kernel_reader_active", nil, 0)
+		}
 		scanner := bufio.NewScanner(r.file)
 		for scanner.Scan() {
 			select {
@@ -108,6 +114,9 @@ func (r *KmsgReader) Start(onLine func(string)) {
 			prefix := eventTime.Format("[Mon Jan _2 15:04:05 2006] ")
 
 			onLine(prefix + msg)
+			if recorder != nil {
+				recorder.observe(msg, time.Now())
+			}
 		}
 
 		if err := scanner.Err(); err != nil {

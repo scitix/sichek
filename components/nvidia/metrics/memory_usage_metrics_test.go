@@ -18,6 +18,8 @@ package metrics
 import (
 	"testing"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"github.com/scitix/sichek/components/nvidia/collector"
 	common "github.com/scitix/sichek/metrics"
 
@@ -28,6 +30,9 @@ import (
 // for GPU memory usage. These names are a contract with the monitoring team;
 // changing them here means coordinating a dashboard/alert update.
 func TestMemoryUsageMetricNames(t *testing.T) {
+	original := prometheus.DefaultRegisterer
+	prometheus.DefaultRegisterer = prometheus.NewRegistry()
+	t.Cleanup(func() { prometheus.DefaultRegisterer = original })
 	exporter := common.NewGaugeVecMetricExporter(MetricPrefix, []string{"index"})
 	mem := collector.MemoryUsageInfo{
 		UsedBytes:  10 << 30, // 10 GiB
