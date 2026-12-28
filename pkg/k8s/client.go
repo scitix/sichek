@@ -105,10 +105,12 @@ func (kc *K8sClient) GetCurrNode(ctx context.Context) (*v1.Node, error) {
 	return node, nil
 }
 
-func (kc *K8sClient) UpdateNodeAnnotation(ctx context.Context, anno map[string]string) error {
-	node, err := kc.GetCurrNode(ctx)
-	if err != nil {
-		return err
+// UpdateNodeAnnotation applies anno to node and writes the node back only when
+// at least one annotation changed. The caller passes the node it already read
+// via GetCurrNode so this call does not issue a second GET.
+func (kc *K8sClient) UpdateNodeAnnotation(ctx context.Context, node *v1.Node, anno map[string]string) error {
+	if node == nil {
+		return fmt.Errorf("update node annotation: node is nil")
 	}
 
 	updated := false
@@ -129,7 +131,7 @@ func (kc *K8sClient) UpdateNodeAnnotation(ctx context.Context, anno map[string]s
 		return nil
 	}
 
-	_, err = kc.client.CoreV1().Nodes().Update(ctx, node, metav1.UpdateOptions{})
+	_, err := kc.client.CoreV1().Nodes().Update(ctx, node, metav1.UpdateOptions{})
 	if err != nil {
 		return err
 	}

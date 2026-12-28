@@ -53,7 +53,7 @@ type Notifier interface {
 // an interface so tests can inject an in-memory fake. *k8s.K8sClient satisfies it.
 type k8sAnnotationClient interface {
 	GetCurrNode(ctx context.Context) (*v1.Node, error)
-	UpdateNodeAnnotation(ctx context.Context, anno map[string]string) error
+	UpdateNodeAnnotation(ctx context.Context, node *v1.Node, anno map[string]string) error
 }
 
 type notifier struct {
@@ -119,7 +119,7 @@ func (n *notifier) SetNodeAnnotation(ctx context.Context, data *common.Result) (
 		logrus.Errorf("marshal annotation failed: %v", err)
 		return anno, err
 	}
-	err = n.k8sClient.UpdateNodeAnnotation(ctx, map[string]string{n.annoKey: annoStr})
+	err = n.k8sClient.UpdateNodeAnnotation(ctx, node, map[string]string{n.annoKey: annoStr})
 	if err != nil {
 		logrus.Errorf("update node annotation to %s failed: %v", annoStr, err)
 	}
@@ -140,7 +140,12 @@ func (n *notifier) ResetNodeAnnotation(ctx context.Context) (*nodeAnnotation, er
 		logrus.Errorf("marshal empty annotation failed: %v", err)
 		return nil, err
 	}
-	if err := n.k8sClient.UpdateNodeAnnotation(ctx, map[string]string{n.annoKey: annoStr}); err != nil {
+	node, err := n.k8sClient.GetCurrNode(ctx)
+	if err != nil {
+		logrus.Errorf("get current node failed: %v", err)
+		return empty, err
+	}
+	if err := n.k8sClient.UpdateNodeAnnotation(ctx, node, map[string]string{n.annoKey: annoStr}); err != nil {
 		logrus.Errorf("reset node annotation failed: %v", err)
 		return empty, err
 	}
@@ -171,7 +176,7 @@ func (n *notifier) AppendNodeAnnotation(ctx context.Context, data *common.Result
 		logrus.Errorf("marshal annotation failed: %v", err)
 		return anno, err
 	}
-	err = n.k8sClient.UpdateNodeAnnotation(ctx, map[string]string{n.annoKey: annoStr})
+	err = n.k8sClient.UpdateNodeAnnotation(ctx, node, map[string]string{n.annoKey: annoStr})
 	if err != nil {
 		logrus.Errorf("update node annotation to %s failed: %v", annoStr, err)
 	}

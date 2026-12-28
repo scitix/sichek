@@ -49,7 +49,7 @@ func (f *fakeNodeClient) GetCurrNode(ctx context.Context) (*v1.Node, error) {
 	return &v1.Node{ObjectMeta: metav1.ObjectMeta{Annotations: a}}, nil
 }
 
-func (f *fakeNodeClient) UpdateNodeAnnotation(ctx context.Context, anno map[string]string) error {
+func (f *fakeNodeClient) UpdateNodeAnnotation(ctx context.Context, node *v1.Node, anno map[string]string) error {
 	if f.updateErr != nil {
 		return f.updateErr
 	}

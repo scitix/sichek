@@ -34,11 +34,15 @@ func TestUpdateNodeAnnotation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("failed to create k8s client: %v", err)
 	}
-	err = client.UpdateNodeAnnotation(ctx, annotation)
+	node, err := client.GetCurrNode(ctx)
+	if err != nil {
+		t.Fatalf("failed to get node: %v", err)
+	}
+	err = client.UpdateNodeAnnotation(ctx, node, annotation)
 	if err != nil {
 		t.Errorf("failed to update node annotation to %v: %v", annotation, err)
 	}
-	node, err := client.GetCurrNode(ctx)
+	node, err = client.GetCurrNode(ctx)
 	if err != nil {
 		t.Errorf("failed to get node: %v", err)
 	}
