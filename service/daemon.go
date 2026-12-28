@@ -51,6 +51,7 @@ type DaemonService struct {
 	snapshotMgr          *SnapshotManager
 	reporter             *Reporter
 	serverModel          *ServerModelRunner
+	endpointConfig       *endpointConfigRunner
 }
 
 func NewService(components map[string]common.Component, annoKey string, cfgFile string, metricsPort int, metricsSocket string) (s Service, err error) {
@@ -89,6 +90,9 @@ func NewService(components map[string]common.Component, annoKey string, cfgFile 
 			snapPath = snapshotMgr.path
 		}
 		reporter = NewReporter(reporterCfg, snapPath, ResolveNodeName())
+		if snapshotMgr != nil {
+			reporter.ready = snapshotMgr.firstFreshWrite
+		}
 	}
 
 	// Server model: hourly catcher run publishing server_model_id (node metadata).
@@ -114,6 +118,7 @@ func NewService(components map[string]common.Component, annoKey string, cfgFile 
 		snapshotMgr:      snapshotMgr,
 		reporter:         reporter,
 		serverModel:      serverModel,
+		endpointConfig:   newEndpointConfigRunner(snapshotMgr),
 	}
 
 	return daemonService, nil
@@ -143,6 +148,9 @@ func (d *DaemonService) Run() {
 	}
 	d.componentsLock.Unlock()
 
+	if d.endpointConfig != nil {
+		d.endpointConfig.start(d.ctx)
+	}
 	if d.reporter != nil {
 		go d.reporter.Run(d.ctx)
 	}
@@ -255,5 +263,8 @@ func (d *DaemonService) Stop() error {
 		}()
 	}
 	d.cancel()
+	if d.endpointConfig != nil {
+		d.endpointConfig.wait()
+	}
 	return err
 }

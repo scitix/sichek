@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/scitix/sichek/components/common"
+	endpoint "github.com/scitix/sichek/components/endpointconfig/collector"
 	"github.com/scitix/sichek/consts"
 	"github.com/scitix/sichek/pkg/utils"
 	"github.com/sirupsen/logrus"
@@ -67,6 +68,9 @@ type SnapshotManager struct {
 	path     string
 	enabled  bool
 	nodeName string
+	// Set at startup when the endpoint section needs a rewrite before upload.
+	// Release the reporter after a successful rename.
+	firstFreshWrite chan struct{}
 }
 
 // NewSnapshotManager creates a new SnapshotManager.
@@ -83,7 +87,7 @@ func NewSnapshotManager(cfgFile string) (*SnapshotManager, error) {
 		}
 	}
 
-	hostname, _ := os.Hostname()
+	node := ResolveNodeName()
 	bootTime, err := utils.GetBootTime()
 	if err != nil {
 		logrus.WithField("service", "snapshot").Warnf("Failed to read boot time: %v", err)
@@ -91,9 +95,9 @@ func NewSnapshotManager(cfgFile string) (*SnapshotManager, error) {
 	mgr := &SnapshotManager{
 		path:     config.Snapshot.Path,
 		enabled:  config.Snapshot.Enable,
-		nodeName: hostname,
+		nodeName: node,
 		data: &Snapshot{
-			Node:       hostname,
+			Node:       node,
 			MgmtIP:     utils.GetMgmtIP(),
 			BootTime:   bootTime,
 			Components: make(map[string]interface{}),
@@ -101,6 +105,13 @@ func NewSnapshotManager(cfgFile string) (*SnapshotManager, error) {
 	}
 
 	if mgr.enabled {
+		info, stale := restoreEndpoint(mgr.path, node, endpoint.BootID(), time.Now())
+		if info != nil {
+			mgr.data.Components[endpoint.ComponentName] = info
+		}
+		if stale {
+			mgr.firstFreshWrite = make(chan struct{})
+		}
 		logrus.WithField("service", "snapshot").Infof("Snapshot manager enabled, path: %s", mgr.path)
 	}
 
@@ -203,6 +214,10 @@ func (s *SnapshotManager) persist() error {
 	if err := os.Rename(tmpFile, s.path); err != nil {
 		_ = os.Remove(tmpFile)
 		return fmt.Errorf("rename %s to %s failed: %w", tmpFile, s.path, err)
+	}
+	if s.firstFreshWrite != nil {
+		close(s.firstFreshWrite)
+		s.firstFreshWrite = nil
 	}
 
 	return nil
